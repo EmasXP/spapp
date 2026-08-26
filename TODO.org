@@ -1,0 +1,2 @@
+* TODO It seems like notifications are not working cosistently
+* TODO Spell checking does not work
