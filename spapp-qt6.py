@@ -37,9 +37,45 @@ from PyQt6.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut
 import os
 
 
+def setup_qt_dictionary_path():
+    if "QTWEBENGINE_DICTIONARIES_PATH" in os.environ:
+        return
+    search_dirs = [
+        "/usr/share/qt6/qtwebengine_dictionaries",
+        "/usr/share/qt5/qtwebengine_dictionaries",
+        "/usr/share/chromium/dictionaries",
+        "/usr/share/hunspell-bdic",
+        os.path.expanduser("~/.local/share/qtwebengine_dictionaries"),
+    ]
+    for d in search_dirs:
+        if os.path.isdir(d) and any(f.endswith(".bdic") for f in os.listdir(d)):
+            os.environ["QTWEBENGINE_DICTIONARIES_PATH"] = d
+            break
+
+
+def parse_spell_languages(langs_arg: Optional[list[str]]) -> Optional[list[str]]:
+    if langs_arg:
+        result = []
+        for item in langs_arg:
+            for part in item.split(","):
+                part = part.strip()
+                if part and part not in result:
+                    result.append(part)
+        if result:
+            return result
+    env_langs = os.environ.get("SPAPP_SPELL_LANGUAGES")
+    if env_langs:
+        result = [p.strip() for p in env_langs.replace(";", ",").split(",") if p.strip()]
+        if result:
+            return result
+    return None
+
+
 def create_custom_profile(
     cache_path: Optional[str] = None,
     persistent_path: Optional[str] = None,
+    enable_spellcheck: bool = True,
+    spell_languages: Optional[list[str]] = None,
 ) -> QWebEngineProfile:
     profile = QWebEngineProfile("spapp_profile")
 
@@ -50,6 +86,10 @@ def create_custom_profile(
     profile.setPersistentCookiesPolicy(
         QWebEngineProfile.PersistentCookiesPolicy.AllowPersistentCookies
     )
+
+    profile.setSpellCheckEnabled(enable_spellcheck)
+    if enable_spellcheck and spell_languages:
+        profile.setSpellCheckLanguages(spell_languages)
 
     return profile
 
@@ -296,6 +336,8 @@ class Spapp(QWidget):
         url: str,
         tray_icon: Optional[QSystemTrayIcon],
         open_external: bool = False,
+        enable_spellcheck: bool = True,
+        spell_languages: Optional[list[str]] = None,
     ):
         super().__init__()
 
@@ -305,7 +347,10 @@ class Spapp(QWidget):
 
         self.settings = QSettings(org_name, app_name)
 
-        self.profile = create_custom_profile()
+        self.profile = create_custom_profile(
+            enable_spellcheck=enable_spellcheck,
+            spell_languages=spell_languages,
+        )
 
         if tray_icon:
             def notification_presenter(notification: QWebEngineNotification) -> None:
@@ -470,6 +515,8 @@ class Spapp(QWidget):
 
 
 def main():
+    setup_qt_dictionary_path()
+
     parser = argparse.ArgumentParser(
         prog="spapp",
         description="Single Purpose Application - Create an app of whatever page",
@@ -489,6 +536,21 @@ def main():
         dest="open_external",
         help="Open links that would otherwise open in a new tab in the default browser (xdg-open)",
     )
+    parser.add_argument(
+        "--spell-languages",
+        "--spellcheck-languages",
+        nargs="+",
+        dest="spell_languages",
+        help="Spell check language codes (e.g. en_US sv_SE or en_US,sv_SE)",
+    )
+    parser.add_argument(
+        "--no-spellcheck",
+        "--disable-spellcheck",
+        action="store_false",
+        dest="enable_spellcheck",
+        default=True,
+        help="Disable spell checking",
+    )
 
     args = parser.parse_args()
 
@@ -502,6 +564,8 @@ def main():
     # tray_icon = QSystemTrayIcon(QIcon(args.icon_path), app)
     # tray_icon.show()
 
+    spell_langs = parse_spell_languages(args.spell_languages) if args.enable_spellcheck else None
+
     window = Spapp(
         args.org_name,
         args.app_name,
@@ -509,6 +573,8 @@ def main():
         args.url,
         tray_icon,
         open_external=args.open_external,
+        enable_spellcheck=args.enable_spellcheck,
+        spell_languages=spell_langs,
     )
     window.show()
     sys.exit(app.exec())

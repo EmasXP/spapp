@@ -25,7 +25,30 @@ except Exception:
 from gi.repository import Gdk, GLib, Gtk, Pango, WebKit2
 
 
-def create_web_context(org_name: str, app_name: str) -> WebKit2.WebContext:
+def parse_spell_languages(langs_arg: Optional[list[str]]) -> Optional[list[str]]:
+    if langs_arg:
+        result = []
+        for item in langs_arg:
+            for part in item.split(","):
+                part = part.strip()
+                if part and part not in result:
+                    result.append(part)
+        if result:
+            return result
+    env_langs = os.environ.get("SPAPP_SPELL_LANGUAGES")
+    if env_langs:
+        result = [p.strip() for p in env_langs.replace(";", ",").split(",") if p.strip()]
+        if result:
+            return result
+    return None
+
+
+def create_web_context(
+    org_name: str,
+    app_name: str,
+    enable_spellcheck: bool = True,
+    spell_languages: Optional[list[str]] = None,
+) -> WebKit2.WebContext:
     config_dir = os.path.expanduser(f"~/.config/spapp/{org_name}_{app_name}")
     data_dir = os.path.join(config_dir, "data")
     cache_dir = os.path.join(config_dir, "cache")
@@ -45,6 +68,10 @@ def create_web_context(org_name: str, app_name: str) -> WebKit2.WebContext:
     cookie_manager.set_persistent_storage(
         cookie_file, WebKit2.CookiePersistentStorage.SQLITE
     )
+
+    context.set_spell_checking_enabled(enable_spellcheck)
+    if enable_spellcheck and spell_languages:
+        context.set_spell_checking_languages(spell_languages)
 
     return context
 
@@ -214,6 +241,8 @@ class Spapp(Gtk.Window):
         icon_path: str,
         initial_url: str,
         open_external: bool = False,
+        enable_spellcheck: bool = True,
+        spell_languages: Optional[list[str]] = None,
     ):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
 
@@ -233,7 +262,12 @@ class Spapp(Gtk.Window):
             except Exception as e:
                 print("Failed to initialize libnotify:", e)
 
-        self.web_context = create_web_context(org_name, app_name)
+        self.web_context = create_web_context(
+            org_name,
+            app_name,
+            enable_spellcheck=enable_spellcheck,
+            spell_languages=spell_languages,
+        )
 
         # Layout setup
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -506,11 +540,28 @@ def main():
         dest="open_external",
         help="Open links that would otherwise open in a new tab in the default browser (xdg-open)",
     )
+    parser.add_argument(
+        "--spell-languages",
+        "--spellcheck-languages",
+        nargs="+",
+        dest="spell_languages",
+        help="Spell check language codes (e.g. en_US sv_SE or en_US,sv_SE)",
+    )
+    parser.add_argument(
+        "--no-spellcheck",
+        "--disable-spellcheck",
+        action="store_false",
+        dest="enable_spellcheck",
+        default=True,
+        help="Disable spell checking",
+    )
 
     args = parser.parse_args()
 
     GLib.set_prgname(args.desktop_file_name)
     GLib.set_application_name(args.app_name)
+
+    spell_langs = parse_spell_languages(args.spell_languages) if args.enable_spellcheck else None
 
     app_win = Spapp(
         args.org_name,
@@ -518,6 +569,8 @@ def main():
         args.icon_path,
         args.url,
         open_external=args.open_external,
+        enable_spellcheck=args.enable_spellcheck,
+        spell_languages=spell_langs,
     )
     app_win.connect("destroy", Gtk.main_quit)
     app_win.show_all()
