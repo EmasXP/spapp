@@ -292,7 +292,8 @@ class Spapp(Gtk.Window):
         label_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         label_text = Gtk.Label(label="New Tab")
         label_text.set_ellipsize(Pango.EllipsizeMode.END)
-        label_text.set_max_width_chars(25)
+        label_text.set_xalign(0.0)
+        label_text.set_width_chars(10)
 
         close_btn = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
         close_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -304,6 +305,7 @@ class Spapp(Gtk.Window):
 
         page_num = self.notebook.append_page(browser, label_box)
         self.notebook.set_tab_reorderable(browser, True)
+        self.notebook.child_set_property(browser, "tab-expand", True)
 
         close_btn.connect("clicked", lambda w: self.close_tab_by_widget(browser))
 
@@ -337,6 +339,7 @@ class Spapp(Gtk.Window):
                 children = tab_label_box.get_children()
                 if children and isinstance(children[0], Gtk.Label):
                     children[0].set_text(title)
+                    children[0].set_tooltip_text(title)
 
         if self.get_current_browser() == browser:
             window_title = title if self.app_name in title else f"{title} - {self.app_name}"
